@@ -39,27 +39,50 @@
         <field id="check_config" translate="button_label" sortOrder="11" showInDefault="1" showInWebsite="1" showInStore="1">
             <frontend_model>Payone\Core\Block\Adminhtml\Config\Form\Field\CheckApplePayConfiguration</frontend_model>
         </field>
+        <field id="mass_enablement" translate="label comment" type="select" sortOrder="11" showInDefault="1" showInWebsite="1" showInStore="1">
+            <label>Mass enablement</label>
+            <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+            <config_path>payment/payone_applepay/mass_enablement</config_path>
+            <comment><![CDATA[Apple Pay without own Apple developer account: the Apple Pay session is requested from PAYONE, merchant ID, certificate and private key are not needed.]]></comment>
+        </field>
         <field id="merchant_id" translate="label" type="text" sortOrder="12" showInDefault="1" showInWebsite="1" showInStore="1">
             <label>Apple Pay Merchant Id</label>
             <config_path>payment/payone_applepay/merchant_id</config_path>
+            <depends>
+                <field id="mass_enablement">0</field>
+            </depends>
         </field>
         <field id="certificate_file" translate="label" type="file" sortOrder="13" showInDefault="1" showInWebsite="1" showInStore="1">
             <label>Certificate file</label>
             <backend_model>Payone\Core\Model\System\Config\Backend\Upload</backend_model>
             <config_path>payment/payone_applepay/certificate_file</config_path>
+            <depends>
+                <field id="mass_enablement">0</field>
+            </depends>
         </field>
         <field id="private_key_file" translate="label" type="file" sortOrder="14" showInDefault="1" showInWebsite="1" showInStore="1">
             <label>Private key file</label>
             <backend_model>Payone\Core\Model\System\Config\Backend\Upload</backend_model>
             <config_path>payment/payone_applepay/private_key_file</config_path>
+            <depends>
+                <field id="mass_enablement">0</field>
+            </depends>
         </field>
         <field id="private_key_password" translate="label" type="password" sortOrder="16" showInDefault="1" showInWebsite="1" showInStore="1">
             <label>Private key password</label>
             <config_path>payment/payone_applepay/private_key_password</config_path>
+            <depends>
+                <field id="mass_enablement">0</field>
+            </depends>
         </field>
         <field id="types" translate="label" type="multiselect" sortOrder="18" showInDefault="1" showInWebsite="1" showInStore="1">
             <label>Allowed card types</label>
             <source_model>Payone\Core\Model\Source\ApplePayTypes</source_model>
+        </field>
+        <field id="domain_association" translate="label comment" type="textarea" sortOrder="19" showInDefault="1" showInWebsite="1" showInStore="1">
+            <label>Domain verification file</label>
+            <config_path>payment/payone_applepay/domain_association</config_path>
+            <comment><![CDATA[Content of the file apple-developer-merchantid-domain-association(.txt). The shop serves it at /.well-known/apple-developer-merchantid-domain-association, so it does not have to be uploaded to the server. A file at this path on the web server takes precedence.]]></comment>
         </field>
         <field id="order_status" translate="label" type="select" sortOrder="20" showInDefault="1" showInWebsite="1" showInStore="1">
             <label>New Order Status</label>

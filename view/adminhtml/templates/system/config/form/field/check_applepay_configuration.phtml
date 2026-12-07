@@ -27,14 +27,19 @@
 ?>
 <?php if ($this->isConfigurationComplete() === false): ?>
     <div style="color: #9F6000;background-color: #FEEFB3;padding:1em;">
-        <?php if ($this->hasMerchantId() === false): ?>
-            <?php echo __('Apple Pay Merchant Id is missing.'); ?><br>
+        <?php if ($this->hasCardTypes() === false): ?>
+            <?php echo __('No card type selected. Apple Pay is not offered in the checkout until at least one card type is allowed.'); ?><br>
         <?php endif; ?>
-        <?php if ($this->hasCertificateFile() === false): ?>
-            <?php echo __('Certificate file is missing.'); ?><br>
-        <?php endif; ?>
-        <?php if ($this->hasPrivateKeyFile() === false): ?>
-            <?php echo __('Private key is missing.'); ?><br>
+        <?php if ($this->isMassEnablementActive() === false): ?>
+            <?php if ($this->hasMerchantId() === false): ?>
+                <?php echo __('Apple Pay Merchant Id is missing.'); ?><br>
+            <?php endif; ?>
+            <?php if ($this->hasCertificateFile() === false): ?>
+                <?php echo __('Certificate file is missing.'); ?><br>
+            <?php endif; ?>
+            <?php if ($this->hasPrivateKeyFile() === false): ?>
+                <?php echo __('Private key is missing.'); ?><br>
+            <?php endif; ?>
         <?php endif; ?>
     </div>
 <?php endif; ?>

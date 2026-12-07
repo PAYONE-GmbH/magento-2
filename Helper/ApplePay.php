@@ -35,6 +35,13 @@ use Magento\Framework\App\Filesystem\DirectoryList;
 class ApplePay extends \Payone\Core\Helper\Base
 {
     /**
+     * Maximum length of the domain verification file content
+     *
+     * @var int
+     */
+    const DOMAIN_ASSOCIATION_MAX_LENGTH = 65536;
+
+    /**
      * @var \Magento\Framework\Filesystem
      */
     protected $filesystem;
@@ -84,10 +91,59 @@ class ApplePay extends \Payone\Core\Helper\Base
      */
     public function isConfigurationComplete()
     {
+        if ($this->hasCardTypes() === false) {
+            return false;
+        }
+        if ($this->isMassEnablementActive() === true) {
+            return true;
+        }
         if ($this->hasMerchantId() && $this->hasCertificateFile() && $this->hasPrivateKeyFile()) {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Returns if Apple Pay mass enablement is active
+     * The Apple Pay session is requested from PAYONE then, no own Apple developer account (merchant id, certificate) is needed
+     *
+     * @return bool
+     */
+    public function isMassEnablementActive()
+    {
+        return (string)$this->getConfigParam("mass_enablement", PayoneConfig::METHOD_APPLEPAY, "payment") === "1";
+    }
+
+    /**
+     * Check if at least one card type is configured
+     * Without supported networks Apple Pay can not be started in the browser
+     *
+     * @return bool
+     */
+    public function hasCardTypes()
+    {
+        $sTypes = (string)$this->getConfigParam("types", PayoneConfig::METHOD_APPLEPAY, "payone_payment");
+        return !empty(array_filter(explode(",", $sTypes)));
+    }
+
+    /**
+     * Returns the content of the Apple Pay domain verification file configured in the settings
+     * Returns null if nothing usable is configured
+     *
+     * @return string|null
+     */
+    public function getDomainAssociation()
+    {
+        $sContent = $this->getConfigParam("domain_association", PayoneConfig::METHOD_APPLEPAY, "payment");
+        if (!is_string($sContent)) {
+            return null;
+        }
+
+        $sContent = trim($sContent);
+        if ($sContent === '' || strlen($sContent) > self::DOMAIN_ASSOCIATION_MAX_LENGTH || preg_match('/[^\x20-\x7E\r\n\t]/', $sContent) === 1) {
+            return null;
+        }
+        return $sContent;
     }
 
     /**

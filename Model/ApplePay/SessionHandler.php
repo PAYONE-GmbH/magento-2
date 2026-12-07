@@ -28,6 +28,34 @@ class SessionHandler
     protected $applePayHelper;
 
     /**
+     * PAYONE request "genericpayment" with action "init_applepay_session" (mass enablement)
+     *
+     * @var \Payone\Core\Model\Api\Request\Genericpayment\InitApplePaySession
+     */
+    protected $initApplePaySessionRequest;
+
+    /**
+     * Magento payment helper, used to get the Apple Pay method instance
+     *
+     * @var \Magento\Payment\Helper\Data
+     */
+    protected $paymentHelper;
+
+    /**
+     * Magento store manager
+     *
+     * @var \Magento\Store\Model\StoreManagerInterface
+     */
+    protected $storeManager;
+
+    /**
+     * Apple allows at most 64 characters for the display name of the merchant session
+     *
+     * @var int
+     */
+    const DISPLAY_NAME_MAX_LENGTH = 64;
+
+    /**
      * Apple Pay production gateway, used when the frontend does not send a validation URL
      *
      * @var string
@@ -49,15 +77,24 @@ class SessionHandler
      * @param \Magento\Framework\HTTP\Client\CurlFactory $curlFactory
      * @param \Payone\Core\Helper\Shop                   $shopHelper
      * @param \Payone\Core\Helper\ApplePay               $applePayHelper
+     * @param \Payone\Core\Model\Api\Request\Genericpayment\InitApplePaySession $initApplePaySessionRequest
+     * @param \Magento\Payment\Helper\Data               $paymentHelper
+     * @param \Magento\Store\Model\StoreManagerInterface $storeManager
      */
     public function __construct(
         \Magento\Framework\HTTP\Client\CurlFactory $curlFactory,
         \Payone\Core\Helper\Shop $shopHelper,
-        \Payone\Core\Helper\ApplePay $applePayHelper
+        \Payone\Core\Helper\ApplePay $applePayHelper,
+        \Payone\Core\Model\Api\Request\Genericpayment\InitApplePaySession $initApplePaySessionRequest,
+        \Magento\Payment\Helper\Data $paymentHelper,
+        \Magento\Store\Model\StoreManagerInterface $storeManager
     ) {
         $this->curlFactory = $curlFactory;
         $this->shopHelper = $shopHelper;
         $this->applePayHelper = $applePayHelper;
+        $this->initApplePaySessionRequest = $initApplePaySessionRequest;
+        $this->paymentHelper = $paymentHelper;
+        $this->storeManager = $storeManager;
     }
 
     /**
@@ -165,7 +202,67 @@ class SessionHandler
     }
 
     /**
+     * Returns the store name shown in the Apple Pay payment sheet
+     *
+     * @return string
+     */
+    protected function getDisplayName()
+    {
+        $sDisplayName = trim((string)$this->storeManager->getStore()->getFrontendName());
+        if ($sDisplayName === '') {
+            $sDisplayName = trim((string)$this->shopHelper->getStoreName());
+        }
+        if ($sDisplayName === '') {
+            $sDisplayName = 'Online Store';
+        }
+        return mb_substr($sDisplayName, 0, self::DISPLAY_NAME_MAX_LENGTH);
+    }
+
+    /**
+     * Requests the Apple Pay merchant session from PAYONE (mass enablement, no own Apple developer account)
+     *
+     * @return string
+     * @throws \Exception
+     */
+    protected function requestMassEnablementSession()
+    {
+        $oPayment = $this->paymentHelper->getMethodInstance(PayoneConfig::METHOD_APPLEPAY);
+        $sCurrency = (string)$this->storeManager->getStore()->getCurrentCurrencyCode();
+
+        $aResponse = $this->initApplePaySessionRequest->sendRequest($oPayment, $this->getShopDomain(), $this->getDisplayName(), $sCurrency);
+
+        return $this->decodeMassEnablementSession($aResponse);
+    }
+
+    /**
+     * Returns the Apple Pay merchant session (JSON) from the PAYONE response
+     *
+     * @param  array $aResponse
+     * @return string
+     * @throws \Exception
+     */
+    protected function decodeMassEnablementSession($aResponse)
+    {
+        if (!isset($aResponse['status']) || $aResponse['status'] !== 'OK') {
+            $sError = !empty($aResponse['customermessage']) ? $aResponse['customermessage'] : ($aResponse['errormessage'] ?? 'unknown error');
+            throw new \Exception('PAYONE could not create an Apple Pay session: '.$sError);
+        }
+
+        $sEncoded = $aResponse['add_paydata[applepay_payment_session]'] ?? null;
+        if (!is_string($sEncoded) || $sEncoded === '') {
+            throw new \Exception('PAYONE did not return an Apple Pay payment session.');
+        }
+
+        $sDecoded = base64_decode($sEncoded, true);
+        if ($sDecoded === false || !is_array(json_decode($sDecoded, true))) {
+            throw new \Exception('The Apple Pay payment session returned by PAYONE is not valid.');
+        }
+        return $sDecoded;
+    }
+
+    /**
      * Requests apple pay session and returns it
+     * With mass enablement the session is requested from PAYONE, otherwise from Apple with the merchants certificate
      * Falls back to the Apple Pay production gateway when no validation URL is given
      *
      * @param  string|null $sValidationUrl
@@ -174,6 +271,10 @@ class SessionHandler
      */
     public function getApplePaySession($sValidationUrl = null)
     {
+        if ($this->applePayHelper->isMassEnablementActive() === true) {
+            return $this->requestMassEnablementSession();
+        }
+
         if (empty($sValidationUrl)) {
             $sValidationUrl = self::DEFAULT_VALIDATION_URL;
         }

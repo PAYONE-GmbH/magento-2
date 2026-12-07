@@ -135,6 +135,84 @@ class ApplePayTest extends BaseTestCase
         $this->assertFalse($result);
     }
 
+    /**
+     * Returns a value map callback for the scope config mock
+     *
+     * @param  array $aValues config key => value
+     * @return \Closure
+     */
+    private function getConfigCallback($aValues)
+    {
+        return function ($sPath) use ($aValues) {
+            $aParts = explode('/', $sPath);
+            $sKey = end($aParts);
+            return $aValues[$sKey] ?? null;
+        };
+    }
+
+    public function testIsMassEnablementActive()
+    {
+        $this->scopeConfig->method('getValue')->willReturnCallback($this->getConfigCallback(['mass_enablement' => '1']));
+
+        $this->assertTrue($this->classToTest->isMassEnablementActive());
+    }
+
+    public function testIsMassEnablementActiveFalse()
+    {
+        $this->scopeConfig->method('getValue')->willReturnCallback($this->getConfigCallback(['mass_enablement' => '0']));
+
+        $this->assertFalse($this->classToTest->isMassEnablementActive());
+    }
+
+    public function testIsConfigurationCompleteMassEnablement()
+    {
+        $this->scopeConfig->method('getValue')->willReturnCallback($this->getConfigCallback([
+            'mass_enablement' => '1',
+            'types' => 'visa,masterCard',
+        ]));
+
+        $this->assertTrue($this->classToTest->isConfigurationComplete());
+    }
+
+    public function testIsConfigurationCompleteWithoutCardTypes()
+    {
+        $this->scopeConfig->method('getValue')->willReturnCallback($this->getConfigCallback([
+            'mass_enablement' => '1',
+            'types' => '',
+        ]));
+
+        $this->assertFalse($this->classToTest->hasCardTypes());
+        $this->assertFalse($this->classToTest->isConfigurationComplete());
+    }
+
+    public function testGetDomainAssociation()
+    {
+        $this->scopeConfig->method('getValue')->willReturnCallback($this->getConfigCallback(['domain_association' => "  7B227073704964223A2246  \n"]));
+
+        $this->assertEquals('7B227073704964223A2246', $this->classToTest->getDomainAssociation());
+    }
+
+    public function testGetDomainAssociationEmpty()
+    {
+        $this->scopeConfig->method('getValue')->willReturnCallback($this->getConfigCallback(['domain_association' => '   ']));
+
+        $this->assertNull($this->classToTest->getDomainAssociation());
+    }
+
+    public function testGetDomainAssociationInvalidCharacters()
+    {
+        $this->scopeConfig->method('getValue')->willReturnCallback($this->getConfigCallback(['domain_association' => "abc\x00def"]));
+
+        $this->assertNull($this->classToTest->getDomainAssociation());
+    }
+
+    public function testGetDomainAssociationTooLong()
+    {
+        $this->scopeConfig->method('getValue')->willReturnCallback($this->getConfigCallback(['domain_association' => str_repeat('A', 65537)]));
+
+        $this->assertNull($this->classToTest->getDomainAssociation());
+    }
+
     public function testIsConfigurationComplete()
     {
         $this->scopeConfig->method('getValue')->willReturn("not.existing");
