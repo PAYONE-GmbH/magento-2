@@ -102,6 +102,26 @@ class CheckApplePayConfiguration extends \Magento\Config\Block\System\Config\For
     }
 
     /**
+     * Returns if Apple Pay mass enablement is active (no merchant id and certificate needed)
+     *
+     * @return bool
+     */
+    public function isMassEnablementActive()
+    {
+        return $this->applePayHelper->isMassEnablementActive();
+    }
+
+    /**
+     * Check if at least one card type is configured
+     *
+     * @return bool
+     */
+    public function hasCardTypes()
+    {
+        return $this->applePayHelper->hasCardTypes();
+    }
+
+    /**
      * Check if merchant id configured
      *
      * @return bool

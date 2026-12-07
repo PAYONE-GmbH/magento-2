@@ -32,6 +32,17 @@
             </argument>
         </arguments>
     </type>
+    <type name="Magento\Framework\App\RouterList">
+        <arguments>
+            <argument name="routerList" xsi:type="array">
+                <item name="payone_applepay_domain_association" xsi:type="array">
+                    <item name="class" xsi:type="string">Payone\Core\Model\ApplePay\DomainAssociationRouter</item>
+                    <item name="disable" xsi:type="boolean">false</item>
+                    <item name="sortOrder" xsi:type="string">15</item>
+                </item>
+            </argument>
+        </arguments>
+    </type>
     <type name="Magento\Checkout\Model\CompositeConfigProvider">
         <arguments>
             <argument name="configProviders" xsi:type="array">
