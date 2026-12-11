@@ -37,7 +37,7 @@ Phone +49 431 25968-400<br>
 tech.support@payone.com<br>
 
 ## License
-See our License Agreement at: https://www.payone.de/fileadmin/downloads/sonstiges/PAYONE_Haftungs_und_Lizenzvereinbarung_Extensions.pdf
+This extension is licensed under the Open Software License 3.0 (OSL-3.0) and the Academic Free License 3.0 (AFL-3.0). See [LICENSE.txt](LICENSE.txt) and [LICENSE_AFL.txt](LICENSE_AFL.txt).
 
 ## About PAYONE
 PAYONE GmbH is headquartered in Frankfurt am Main and is one of the leading omnichannel payment providers in Europe. In addition to providing customer support to numerous Sparkasse banks, the full-service payment service provider also provides cashless payment transactions services to more than 255,000 customers from various branches – whether that be in stationary retail or when completing e-commerce and mobile payment transactions.
