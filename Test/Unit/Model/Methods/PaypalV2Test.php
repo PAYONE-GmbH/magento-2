@@ -101,6 +101,12 @@ class PaypalV2Test extends BaseTestCase
         $this->assertEquals($expected, $result);
     }
 
+    public function testNeedsTransactionParam()
+    {
+        $result = $this->classToTest->needsTransactionParam();
+        $this->assertTrue($result);
+    }
+
     public function testGetSuccessUrl()
     {
         $this->checkoutSessionData['getIsPayonePayPalExpress'] = true;
