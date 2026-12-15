@@ -573,6 +573,7 @@
             </payone_wechatpay>
             <payone_applepay>
                 <use_global>1</use_global>
+                <types>visa,masterCard,girocard</types>
             </payone_applepay>
             <payone_bancontact>
                 <use_global>1</use_global>

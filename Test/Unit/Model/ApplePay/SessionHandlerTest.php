@@ -35,6 +35,11 @@ use Payone\Core\Test\Unit\BaseTestCase;
 use Payone\Core\Test\Unit\PayoneObjectManager;
 use Magento\Framework\HTTP\Client\Curl;
 use Magento\Framework\HTTP\Client\CurlFactory;
+use Magento\Payment\Helper\Data as PaymentHelper;
+use Magento\Store\Model\Store;
+use Magento\Store\Model\StoreManagerInterface;
+use Payone\Core\Model\Api\Request\Genericpayment\InitApplePaySession;
+use Payone\Core\Model\Methods\ApplePay as ApplePayMethod;
 
 #[AllowMockObjectsWithoutExpectations]
 class SessionHandlerTest extends BaseTestCase
@@ -64,6 +69,11 @@ class SessionHandlerTest extends BaseTestCase
      */
     private $applePayHelper;
 
+    /**
+     * @var InitApplePaySession|\PHPUnit\Framework\MockObject\MockObject
+     */
+    private $initRequest;
+
     protected function setUp(): void
     {
         $this->objectManager = $this->getObjectManager();
@@ -77,11 +87,74 @@ class SessionHandlerTest extends BaseTestCase
         $curlFactory = $this->getMockBuilder(CurlFactory::class)->disableOriginalConstructor()->onlyMethods(['create'])->getMock();
         $curlFactory->method('create')->willReturn($this->curl);
 
+        $this->initRequest = $this->getMockBuilder(InitApplePaySession::class)->disableOriginalConstructor()->getMock();
+
+        $payment = $this->getMockBuilder(ApplePayMethod::class)->disableOriginalConstructor()->getMock();
+        $paymentHelper = $this->getMockBuilder(PaymentHelper::class)->disableOriginalConstructor()->getMock();
+        $paymentHelper->method('getMethodInstance')->willReturn($payment);
+
+        $store = $this->getMockBuilder(Store::class)->disableOriginalConstructor()->getMock();
+        $store->method('getFrontendName')->willReturn('Test Store');
+        $store->method('getCurrentCurrencyCode')->willReturn('EUR');
+        $storeManager = $this->getMockBuilder(StoreManagerInterface::class)->disableOriginalConstructor()->getMock();
+        $storeManager->method('getStore')->willReturn($store);
+
         $this->classToTest = $this->objectManager->getObject(ClassToTest::class, [
             'shopHelper' => $this->shopHelper,
             'applePayHelper' => $this->applePayHelper,
             'curlFactory' => $curlFactory,
+            'initApplePaySessionRequest' => $this->initRequest,
+            'paymentHelper' => $paymentHelper,
+            'storeManager' => $storeManager,
         ]);
+    }
+
+    public function testGetApplePaySessionMassEnablement()
+    {
+        $sSession = '{"epochTimestamp":1,"merchantSessionIdentifier":"abc"}';
+
+        $this->shopHelper->method("getStoreBaseUrl")->willReturn("https://www.testshop.net/");
+        $this->applePayHelper->method("isMassEnablementActive")->willReturn(true);
+        $this->curl->expects($this->never())->method("post");
+
+        $this->initRequest->expects($this->once())
+            ->method('sendRequest')
+            ->with($this->anything(), 'www.testshop.net', 'Test Store', 'EUR')
+            ->willReturn(['status' => 'OK', 'add_paydata[applepay_payment_session]' => base64_encode($sSession)]);
+
+        $result = $this->classToTest->getApplePaySession('https://apple-pay-gateway.apple.com/paymentservices/startSession');
+        $this->assertEquals($sSession, $result);
+    }
+
+    public function testGetApplePaySessionMassEnablementError()
+    {
+        $this->shopHelper->method("getStoreBaseUrl")->willReturn("https://www.testshop.net/");
+        $this->applePayHelper->method("isMassEnablementActive")->willReturn(true);
+        $this->initRequest->method('sendRequest')->willReturn(['status' => 'ERROR', 'errormessage' => 'Parameter faulty']);
+
+        $this->expectException(\Exception::class);
+        $this->expectExceptionMessage('Parameter faulty');
+        $this->classToTest->getApplePaySession();
+    }
+
+    public function testGetApplePaySessionMassEnablementMissingSession()
+    {
+        $this->shopHelper->method("getStoreBaseUrl")->willReturn("https://www.testshop.net/");
+        $this->applePayHelper->method("isMassEnablementActive")->willReturn(true);
+        $this->initRequest->method('sendRequest')->willReturn(['status' => 'OK']);
+
+        $this->expectException(\Exception::class);
+        $this->classToTest->getApplePaySession();
+    }
+
+    public function testGetApplePaySessionMassEnablementInvalidSession()
+    {
+        $this->shopHelper->method("getStoreBaseUrl")->willReturn("https://www.testshop.net/");
+        $this->applePayHelper->method("isMassEnablementActive")->willReturn(true);
+        $this->initRequest->method('sendRequest')->willReturn(['status' => 'OK', 'add_paydata[applepay_payment_session]' => base64_encode('no json')]);
+
+        $this->expectException(\Exception::class);
+        $this->classToTest->getApplePaySession();
     }
 
     public function testGetApplePaySession()

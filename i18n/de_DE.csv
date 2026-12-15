@@ -1213,3 +1213,8 @@
 "Verify SSL certificates","SSL-Zertifikate prüfen"
 "Applies to the connections to Apple Pay, Payolution and the Transaction-Status forwarding. Only disable this if a target server uses a certificate that can not be verified.","Gilt für die Verbindungen zu Apple Pay, Payolution und für die Transaktionsstatus-Weiterleitung. Deaktivieren Sie diese Option nur, wenn ein Zielserver ein Zertifikat verwendet, das nicht geprüft werden kann."
 "Invalid Form Key. Please refresh the page.","Ungültiger Formularschlüssel. Bitte laden Sie die Seite neu."
+"Mass enablement","Mass Enablement"
+"Apple Pay without own Apple developer account: the Apple Pay session is requested from PAYONE, merchant ID, certificate and private key are not needed.","Apple Pay ohne eigenen Apple-Developer-Account: Die Apple-Pay-Session wird bei PAYONE angefragt, Merchant ID, Zertifikat und privater Schlüssel werden nicht benötigt."
+"Domain verification file","Datei zur Domain-Verifizierung"
+"Content of the file apple-developer-merchantid-domain-association(.txt). The shop serves it at /.well-known/apple-developer-merchantid-domain-association, so it does not have to be uploaded to the server. A file at this path on the web server takes precedence.","Inhalt der Datei apple-developer-merchantid-domain-association(.txt). Der Shop stellt sie unter /.well-known/apple-developer-merchantid-domain-association bereit, sie muss also nicht auf den Server hochgeladen werden. Eine Datei unter diesem Pfad auf dem Webserver hat Vorrang."
+"No card type selected. Apple Pay is not offered in the checkout until at least one card type is allowed.","Kein Kartentyp ausgewählt. Apple Pay wird im Checkout erst angeboten, wenn mindestens ein Kartentyp erlaubt ist."

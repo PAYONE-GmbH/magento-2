@@ -112,6 +112,22 @@ class CheckApplePayConfigurationTest extends BaseTestCase
         $this->assertTrue($result);
     }
 
+    public function testIsMassEnablementActive()
+    {
+        $this->applePayHelper->method("isMassEnablementActive")->willReturn(true);
+
+        $result = $this->classToTest->isMassEnablementActive();
+        $this->assertTrue($result);
+    }
+
+    public function testHasCardTypes()
+    {
+        $this->applePayHelper->method("hasCardTypes")->willReturn(false);
+
+        $result = $this->classToTest->hasCardTypes();
+        $this->assertFalse($result);
+    }
+
     public function testHasMerchantId()
     {
         $this->applePayHelper->method("hasMerchantId")->willReturn(true);
