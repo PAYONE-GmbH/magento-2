@@ -376,6 +376,7 @@
                 <currency>base</currency>
                 <transmit_ip>1</transmit_ip>
                 <ssl_verify>1</ssl_verify>
+                <update_check>1</update_check>
             </global>
             <invoicing>
                 <transmit_enabled>1</transmit_enabled>
