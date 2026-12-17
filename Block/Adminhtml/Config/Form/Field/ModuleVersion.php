@@ -79,9 +79,9 @@ class ModuleVersion extends \Magento\Config\Block\System\Config\Form\Field
         $sUpdate = $this->updateCheck->getAvailableUpdate();
         if ($sUpdate !== '') {
             $sHtml .= '<div class="message message-warning" style="margin-top: 10px;">';
-            $sHtml .= $this->escapeHtml(__('A new release is available: %1', $sUpdate)).' ';
+            $sHtml .= $this->escapeHtml((string)__('A new release is available: %1', $sUpdate)).' ';
             $sHtml .= '<a href="'.$this->escapeUrl(UpdateCheck::RELEASES_PAGE_URL).'" target="_blank" rel="noopener noreferrer">';
-            $sHtml .= $this->escapeHtml(__('View release')).'</a>';
+            $sHtml .= $this->escapeHtml((string)__('View release')).'</a>';
             $sHtml .= '</div>';
         }
 

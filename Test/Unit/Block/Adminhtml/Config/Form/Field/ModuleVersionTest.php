@@ -64,7 +64,12 @@ class ModuleVersionTest extends BaseTestCase
         $this->updateCheck = $this->getMockBuilder(UpdateCheck::class)->disableOriginalConstructor()->getMock();
         $this->updateCheck->method('getInstalledVersion')->willReturn('3.18.2');
 
+        $context = $this->objectManager->getObject(\Magento\Backend\Block\Template\Context::class, [
+            'escaper' => $this->objectManager->getObject(\Magento\Framework\Escaper::class)
+        ]);
+
         $this->classToTest = $this->objectManager->getObject(ClassToTest::class, [
+            'context' => $context,
             'updateCheck' => $this->updateCheck
         ]);
     }
