@@ -92,6 +92,15 @@
                     <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
                     <comment><![CDATA[Applies to the connections to Apple Pay, Payolution and the Transaction-Status forwarding. Only disable this if a target server uses a certificate that can not be verified.]]></comment>
                 </field>
+                <field id="module_version" translate="label" type="label" sortOrder="100" showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Module version</label>
+                    <frontend_model>Payone\Core\Block\Adminhtml\Config\Form\Field\ModuleVersion</frontend_model>
+                </field>
+                <field id="update_check" translate="label,comment" type="select" sortOrder="105" showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Notify about new module releases</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment><![CDATA[Once a day the module asks GitHub (api.github.com) for the latest release and shows a notice in the admin area if a newer version is available. No shop data is sent.]]></comment>
+                </field>
             </group>
             <group id="invoicing" translate="label" type="text" sortOrder="20" showInDefault="1" showInWebsite="1" showInStore="1">
                 <label>Send invoicing information</label>
