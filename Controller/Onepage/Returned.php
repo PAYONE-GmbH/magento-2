@@ -111,7 +111,7 @@ class Returned extends \Payone\Core\Controller\ExternalAction
             }
         }
 
-        if ($order->getStatus() == Order::STATE_CANCELED) {
+        if ($order->isCanceled()) {
             return $order;
         }
         return false;

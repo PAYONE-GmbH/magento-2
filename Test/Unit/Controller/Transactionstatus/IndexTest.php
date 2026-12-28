@@ -76,6 +76,8 @@ class IndexTest extends BaseTestCase
      */
     private $orderHelper;
 
+    private $substituteOrder;
+
     /**
      * @var Http
      */
@@ -104,7 +106,6 @@ class IndexTest extends BaseTestCase
         $this->environmentHelper = $this->getMockBuilder(Environment::class)->disableOriginalConstructor()->getMock();
 
         $this->order = $this->getMockBuilder(OrderCore::class)->disableOriginalConstructor()->getMock();
-        $this->order->method('getStatus')->willReturn('canceled');
         $this->orderHelper = $this->getMockBuilder(Order::class)->disableOriginalConstructor()->getMock();
 
         $rawResponse = $this->getMockBuilder(Raw::class)->disableOriginalConstructor()->getMock();
@@ -114,11 +115,7 @@ class IndexTest extends BaseTestCase
             ->getMock();
         $resultRawFactory->method('create')->willReturn($rawResponse);
 
-        $substituteOrder = $this->getMockBuilder(SubstituteOrder::class)
-            ->disableOriginalConstructor()
-            ->onlyMethods(['createSubstituteOrder'])
-            ->getMock();
-        $substituteOrder->method('createSubstituteOrder')->willReturn($this->order);
+        $this->substituteOrder = $this->createMock(SubstituteOrder::class);
 
         $this->classToTest = $this->objectManager->getObject(ClassToTest::class, [
             'context' => $context,
@@ -126,7 +123,7 @@ class IndexTest extends BaseTestCase
             'environmentHelper' => $this->environmentHelper,
             'orderHelper' => $this->orderHelper,
             'resultRawFactory' => $resultRawFactory,
-            'substituteOrder' => $substituteOrder
+            'substituteOrder' => $this->substituteOrder
         ]);
     }
 
@@ -149,20 +146,21 @@ class IndexTest extends BaseTestCase
         $this->assertInstanceOf(Raw::class, $result);
     }
 
-    /*
-    public function testExecuteCanceled()
+    public function testAppointedCreatesSubstituteForCanceledStateWithCustomStatus()
     {
         $this->orderHelper->method('getOrderByTxid')->willReturn($this->order);
 
         $this->request->method('getParam')->willReturn('appointed');
-        $this->order->method('getStatus')->willReturn('canceled');
+        $this->order->method('getStatus')->willReturn('custom_canceled');
+        $this->order->method('isCanceled')->willReturn(true);
+        $this->substituteOrder->expects($this->once())->method('createSubstituteOrder')
+            ->with($this->order, false)->willReturn($this->order);
         $this->environmentHelper->method('isRemoteIpValid')->willReturn(true);
         $this->toolkitHelper->method('isKeyValid')->willReturn(true);
 
         $result = $this->classToTest->execute();
         $this->assertInstanceOf(Raw::class, $result);
     }
-    */
 
     public function testExecuteOrderNotFound()
     {
@@ -174,8 +172,11 @@ class IndexTest extends BaseTestCase
         $this->assertInstanceOf(Raw::class, $result);
     }
 
-    public function testExecute()
+    public function testAppointedDoesNotCreateSubstituteForCanceledStatusAlone()
     {
+        $this->order->method('getStatus')->willReturn('canceled');
+        $this->order->method('isCanceled')->willReturn(false);
+        $this->substituteOrder->expects($this->never())->method('createSubstituteOrder');
         $this->orderHelper->method('getOrderByTxid')->willReturn($this->order);
 
         $this->request->method('getParam')->willReturn('appointed');

@@ -114,6 +114,29 @@ class Cancellation
     }
 
     /**
+     * Restore the cart only for a canceled order, including one canceled before the customer returned.
+     */
+    private function cancelForCartRecovery(Order $order): bool
+    {
+        if (!$this->canCancelOrder($order)) {
+            return false;
+        }
+
+        if (!$order->canCancel()) {
+            return $order->isCanceled();
+        }
+
+        $order->cancel();
+        if (!$order->isCanceled()) {
+            return false;
+        }
+
+        $order->addStatusToHistory($order->getStatus(), __('The Payone transaction has been canceled.'), false);
+        $order->save();
+        return true;
+    }
+
+    /**
      * @return void
      */
     public function handle()
@@ -124,12 +147,7 @@ class Cancellation
                 /** @var Order $order */
                 $order = $orderId ? $this->orderFactory->create()->load($orderId) : false;
                 if ($order) {
-                    if ($this->canCancelOrder($order)) {
-                        $order->cancel();
-                        $order
-                            ->addStatusToHistory(Order::STATE_CANCELED, __('The Payone transaction has been canceled.'), false);
-                        $order->save();
-
+                    if ($this->cancelForCartRecovery($order)) {
                         $oCurrentQuote = $this->checkoutSession->getQuote();
 
                         $quoteId = $this->checkoutSession->getLastQuoteId();

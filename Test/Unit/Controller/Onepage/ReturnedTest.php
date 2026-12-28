@@ -44,6 +44,7 @@ use Magento\Sales\Model\OrderRepository;
 use Magento\Sales\Model\Order\Payment;
 use Payone\Core\Helper\Database;
 use Payone\Core\Helper\Toolkit;
+use Payone\Core\Model\Handler\SubstituteOrder;
 use Payone\Core\Model\Entities\TransactionStatusFactory;
 use Payone\Core\Model\Entities\TransactionStatus;
 use Magento\Framework\App\Request\Http;
@@ -75,6 +76,8 @@ class ReturnedTest extends BaseTestCase
      * @var Toolkit|\PHPUnit_Framework_MockObject_MockObject
      */
     private $toolkitHelper;
+
+    private $substituteOrder;
 
     protected function setUp(): void
     {
@@ -134,10 +137,12 @@ class ReturnedTest extends BaseTestCase
         $statusFactory->method('create')->willReturn($status);
 
         $this->toolkitHelper = $this->getMockBuilder(Toolkit::class)->disableOriginalConstructor()->getMock();
+        $this->substituteOrder = $this->createMock(SubstituteOrder::class);
 
         $this->classToTest = $this->objectManager->getObject(ClassToTest::class, [
             'context' => $context,
             'checkoutSession' => $this->checkoutSession,
+            'substituteOrder' => $this->substituteOrder,
             'quoteRepository' => $quoteRepository,
             'orderRepository' => $orderRepository,
             'databaseHelper' => $this->databaseHelper,
@@ -146,11 +151,13 @@ class ReturnedTest extends BaseTestCase
         ]);
     }
 
-    public function testExecute()
+    public function testCanceledStatusAloneDoesNotCreateSubstituteOrder()
     {
         $order = $this->getMockBuilder(OrderCore::class)->disableOriginalConstructor()->getMock();
         $order->method('getId')->willReturn(null);
-        $order->method('getStatus')->willReturn(OrderCore::STATE_COMPLETE);
+        $order->method('getStatus')->willReturn('canceled');
+        $order->method('isCanceled')->willReturn(false);
+        $this->substituteOrder->expects($this->never())->method('createSubstituteOrder');
 
         $this->checkoutSession->method('getLastRealOrder')->willReturn($order);
 
@@ -158,11 +165,13 @@ class ReturnedTest extends BaseTestCase
         $this->assertNull($result);
     }
 
-    public function testExecuteClosed()
+    public function testCanceledStateWithCustomStatusCreatesSubstituteOrder()
     {
         $order = $this->getMockBuilder(OrderCore::class)->disableOriginalConstructor()->getMock();
         $order->method('getId')->willReturn('12345');
-        $order->method('getStatus')->willReturn(OrderCore::STATE_CANCELED);
+        $order->method('getStatus')->willReturn('custom_canceled');
+        $order->method('isCanceled')->willReturn(true);
+        $this->substituteOrder->expects($this->once())->method('createSubstituteOrder')->with($order);
 
         $this->checkoutSession->method('getLastRealOrder')->willReturn($order);
 
@@ -174,7 +183,7 @@ class ReturnedTest extends BaseTestCase
     {
         $order = $this->getMockBuilder(OrderCore::class)->disableOriginalConstructor()->getMock();
         $order->method('getId')->willReturn(null);
-        $order->method('getStatus')->willReturn(OrderCore::STATE_CANCELED);
+        $order->method('isCanceled')->willReturn(true);
         $order->method('getQuoteId')->willReturn('123');
         $order->method('getData')->willReturn(['payone_txid' => '12345']);
 

@@ -102,8 +102,12 @@ class Cancel extends Action
             $orderId = $this->checkoutSession->getLastOrderId();
             $order = $orderId ? $this->orderFactory->create()->load($orderId) : false;
             if ($order) {
-                $order->cancel()->save();
-                $this->checkoutSession->restoreQuote();
+                if ($order->canCancel()) {
+                    $order->cancel()->save();
+                }
+                if ($order->isCanceled()) {
+                    $this->checkoutSession->restoreQuote();
+                }
                 $this->checkoutSession
                     ->unsLastQuoteId()
                     ->unsLastSuccessQuoteId()
