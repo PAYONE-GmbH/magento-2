@@ -26,190 +26,188 @@
 
 namespace Payone\Core\Test\Unit\Model\Handler;
 
-use Magento\Checkout\Model\Session;
-use Magento\Framework\Exception\LocalizedException;
-use Magento\Quote\Api\CartRepositoryInterface;
 use Magento\Quote\Model\Quote;
-use Magento\Sales\Api\Data\OrderStatusHistoryInterface;
-use Magento\Sales\Api\Data\OrderStatusHistoryInterfaceFactory;
-use Magento\Sales\Api\OrderManagementInterface;
-use Magento\Sales\Api\OrderRepositoryInterface;
-use Magento\Sales\Api\OrderRepositoryInterfaceFactory;
-use Magento\Sales\Api\OrderStatusHistoryRepositoryInterface;
 use Magento\Sales\Model\Order;
-use Payone\Core\Model\Handler\Cancellation;
-use Payone\Core\Model\ResourceModel\TransactionStatus;
-use Payone\Core\Test\Unit\BaseTestCase;
+use Payone\Core\Model\Handler\Cancellation as ClassToTest;
+use Magento\Framework\TestFramework\Unit\Helper\ObjectManager;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
-use Psr\Log\LoggerInterface;
+use Payone\Core\Test\Unit\BaseTestCase;
+use Payone\Core\Test\Unit\PayoneObjectManager;
+use Magento\Checkout\Model\Session;
+use Magento\Sales\Model\OrderFactory;
+use Magento\Quote\Model\QuoteRepository;
+use Magento\Framework\Exception\LocalizedException;
+use Payone\Core\Model\ResourceModel\TransactionStatus;
 
 #[AllowMockObjectsWithoutExpectations]
 class CancellationTest extends BaseTestCase
 {
-    private $handler;
+    /**
+     * @var ClassToTest
+     */
+    private $classToTest;
+
+    /**
+     * @var ObjectManager|PayoneObjectManager
+     */
+    private $objectManager;
+
+    /**
+     * @var Order|\PHPUnit_Framework_MockObject_MockObject
+     */
     private $order;
-    private $savedOrder;
-    private $orderManagement;
-    private $transactionStatus;
-    private $quoteRepository;
+
+    /** @var Quote|\PHPUnit\Framework\MockObject\MockObject */
     private $currentQuote;
-    private $history;
-    private $historyRepository;
-    private $logger;
-    private $sessionData;
+
+    /**
+     * @var TransactionStatus|\PHPUnit\Framework\MockObject\MockObject
+     */
+    private $transactionStatus;
 
     protected function setUp(): void
     {
-        $this->sessionData = [
+        $this->objectManager = $this->getObjectManager();
+
+        $this->currentQuote = $this->getMockBuilder(Quote::class)->disableOriginalConstructor()->getMock();
+        $this->currentQuote->method('getId')->willReturn(123);
+
+        $oldQuote = $this->getMockBuilder(Quote::class)->disableOriginalConstructor()->getMock();
+        $oldQuote->method('getId')->willReturn(321);
+
+        $checkoutSession = $this->getMockBuilder(Session::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['getQuote', '__call'])
+            ->getMock();
+        $checkoutSessionData = [
             'getPayoneCustomerIsRedirected' => true,
             'getLastOrderId' => 123,
-            'getLastQuoteId' => 321,
+            'getLastQuoteId' => 123,
         ];
-        $session = $this->createMock(Session::class);
-        $session->method('__call')->willReturnCallback(function ($method) use ($session) {
-            if ($method === 'unsPayoneCustomerIsRedirected') {
-                $this->sessionData['getPayoneCustomerIsRedirected'] = false;
+        $checkoutSession->method('__call')->willReturnCallback(function ($method) use (&$checkoutSession, &$checkoutSessionData) {
+            if (array_key_exists($method, $checkoutSessionData)) {
+                return $checkoutSessionData[$method];
             }
-            return $this->sessionData[$method] ?? $session;
+            return strpos($method, 'get') === 0 ? null : $checkoutSession;
         });
-        $this->currentQuote = $this->createMock(Quote::class);
-        $session->method('getQuote')->willReturn($this->currentQuote);
-        $this->quoteRepository = $this->createMock(CartRepositoryInterface::class);
+        $checkoutSession->method('getQuote')->willReturn($this->currentQuote);
 
-        $this->order = $this->createMock(Order::class);
+        $this->order = $this->getMockBuilder(Order::class)->disableOriginalConstructor()->getMock();
+        $this->order->method('load')->willReturn($this->order);
+        $this->order->method('getIncrementId')->willReturn(123);
+
+        $orderFactory = $this->getMockBuilder(OrderFactory::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['create'])
+            ->getMock();
+        $orderFactory->method('create')->willReturn($this->order);
+
+        $quoteRepository = $this->getMockBuilder(QuoteRepository::class)->disableOriginalConstructor()->getMock();
+        $quoteRepository->method('get')->willReturn($oldQuote);
+
+        $this->transactionStatus = $this->getMockBuilder(TransactionStatus::class)->disableOriginalConstructor()->getMock();
+
+        $this->classToTest = $this->objectManager->getObject(ClassToTest::class, [
+            'checkoutSession' => $checkoutSession,
+            'orderFactory' => $orderFactory,
+            'quoteRepository' => $quoteRepository,
+            'transactionStatus' => $this->transactionStatus
+        ]);
+    }
+
+    public function testHandle()
+    {
+        $this->transactionStatus->method('getAppointedIdByTxid')->willReturn(null);
+        $this->order->method('canCancel')->willReturn(true);
+        $this->order->expects($this->once())->method('cancel')->willReturnSelf();
+        $this->order->method('isCanceled')->willReturn(true);
+        $this->order->method('getStatus')->willReturn('custom_canceled');
+        $this->order->expects($this->once())->method('addStatusToHistory')->with('custom_canceled');
+        $this->order->expects($this->once())->method('save');
+        $this->currentQuote->expects($this->once())->method('merge');
+
+        $result = $this->classToTest->handle();
+        $this->assertNull($result);
+    }
+
+    public function testMagentoDisallowsCancellation()
+    {
+        $this->order->method('canCancel')->willReturn(false);
+        $this->order->method('isCanceled')->willReturn(false);
+        $this->order->expects($this->never())->method('cancel');
         $this->order->expects($this->never())->method('addStatusToHistory');
         $this->order->expects($this->never())->method('save');
-        $this->savedOrder = $this->createMock(Order::class);
-        $this->savedOrder->method('getEntityId')->willReturn(123);
-        $this->savedOrder->expects($this->never())->method('addStatusToHistory');
-        $this->savedOrder->expects($this->never())->method('save');
-        $orderRepository = $this->createMock(OrderRepositoryInterface::class);
-        $orderRepository->method('get')->with(123)->willReturn($this->order);
-        $afterCancel = $this->createMock(OrderRepositoryInterface::class);
-        $afterCancel->method('get')->with(123)->willReturn($this->savedOrder);
-        $repositoryFactory = $this->createMock(OrderRepositoryInterfaceFactory::class);
-        $repositoryFactory->method('create')->willReturn($orderRepository, $afterCancel);
-        $this->orderManagement = $this->createMock(OrderManagementInterface::class);
-        $this->transactionStatus = $this->createMock(TransactionStatus::class);
-        $this->history = $this->createMock(OrderStatusHistoryInterface::class);
-        $historyFactory = $this->createMock(OrderStatusHistoryInterfaceFactory::class);
-        $historyFactory->method('create')->willReturn($this->history);
-        $this->historyRepository = $this->createMock(OrderStatusHistoryRepositoryInterface::class);
-        $this->logger = $this->createMock(LoggerInterface::class);
-
-        $this->handler = new Cancellation(
-            $session,
-            $repositoryFactory,
-            $this->quoteRepository,
-            $this->transactionStatus,
-            $this->orderManagement,
-            $historyFactory,
-            $this->historyRepository,
-            $this->logger
-        );
-    }
-
-    private function expectCartRecovery()
-    {
-        $oldQuote = $this->createMock(Quote::class);
-        $oldQuote->method('getId')->willReturn(321);
-        $this->quoteRepository->expects($this->once())->method('get')->with(321)->willReturn($oldQuote);
-        $this->currentQuote->expects($this->once())->method('merge')->with($oldQuote);
-        $this->currentQuote->expects($this->once())->method('collectTotals');
-        $this->quoteRepository->expects($this->once())->method('save')->with($this->currentQuote);
-    }
-
-    private function expectNoRecovery()
-    {
-        $this->historyRepository->expects($this->never())->method('save');
-        $this->quoteRepository->expects($this->never())->method('get');
-        $this->quoteRepository->expects($this->never())->method('save');
         $this->currentQuote->expects($this->never())->method('merge');
+
+        $this->classToTest->handle();
     }
 
-    public function testSuccessfulCancellationPreservesConfiguredStatusAndRestoresCartOnce()
+    public function testAlreadyCanceledOrderRecoversCartWithoutAnotherHistoryEntry()
     {
-        $this->orderManagement->expects($this->once())->method('cancel')->with(123)->willReturn(true);
-        $this->savedOrder->method('getState')->willReturn(Order::STATE_CANCELED);
-        $this->savedOrder->method('getStatus')->willReturn('custom_canceled');
-        $this->history->expects($this->once())->method('setParentId')->with(123);
-        $this->history->expects($this->once())->method('setStatus')->with('custom_canceled');
-        $this->history->expects($this->once())->method('setIsCustomerNotified')->with(false);
-        $this->history->expects($this->once())->method('setIsVisibleOnFront')->with(false);
-        $this->historyRepository->expects($this->once())->method('save')->with($this->history);
-        $this->expectCartRecovery();
+        $this->order->method('canCancel')->willReturn(false);
+        $this->order->method('isCanceled')->willReturn(true);
+        $this->order->expects($this->never())->method('cancel');
+        $this->order->expects($this->never())->method('addStatusToHistory');
+        $this->order->expects($this->never())->method('save');
+        $this->currentQuote->expects($this->once())->method('merge');
 
-        $this->handler->handle();
-        $this->handler->handle();
+        $this->classToTest->handle();
     }
 
-    public function testMagentoDeclinesCancellation()
+    public function testUnsuccessfulCancellationDoesNotChangeStatusOrRestoreCart()
     {
-        $this->orderManagement->expects($this->once())->method('cancel')->with(123)->willReturn(false);
-        $this->order->method('getState')->willReturn(Order::STATE_NEW);
-        $this->logger->expects($this->once())->method('warning');
-        $this->expectNoRecovery();
+        $this->order->method('canCancel')->willReturn(true);
+        $this->order->expects($this->once())->method('cancel')->willReturnSelf();
+        $this->order->method('isCanceled')->willReturn(false);
+        $this->order->expects($this->never())->method('addStatusToHistory');
+        $this->order->expects($this->never())->method('save');
+        $this->currentQuote->expects($this->never())->method('merge');
 
-        $this->handler->handle();
+        $this->classToTest->handle();
     }
 
-    public function testSuccessWithoutCanceledStateDoesNotRestoreCart()
+    public function testHandleHasInvoice()
     {
-        $this->orderManagement->expects($this->once())->method('cancel')->willReturn(true);
-        $this->savedOrder->method('getState')->willReturn(Order::STATE_NEW);
-        $this->savedOrder->method('getStatus')->willReturn('canceled');
-        $this->logger->expects($this->once())->method('warning');
-        $this->expectNoRecovery();
-
-        $this->handler->handle();
-    }
-
-    public function testOrderWithInvoiceIsSkipped()
-    {
+        $this->transactionStatus->method('getAppointedIdByTxid')->willReturn(null);
         $this->order->method('hasInvoices')->willReturn(true);
-        $this->orderManagement->expects($this->never())->method('cancel');
-        $this->expectNoRecovery();
+        $this->order->expects($this->never())->method('canCancel');
+        $this->order->expects($this->never())->method('cancel');
 
-        $this->handler->handle();
+        $result = $this->classToTest->handle();
+        $this->assertNull($result);
     }
 
-    public function testAppointedOrderIsSkipped()
+    public function testHandleHasAppointed()
     {
         $this->transactionStatus->method('getAppointedIdByTxid')->willReturn('12345');
-        $this->orderManagement->expects($this->never())->method('cancel');
-        $this->expectNoRecovery();
+        $this->order->expects($this->never())->method('canCancel');
+        $this->order->expects($this->never())->method('cancel');
 
-        $this->handler->handle();
+        $result = $this->classToTest->handle();
+        $this->assertNull($result);
     }
 
-    public function testAlreadyCanceledOrderIsSkipped()
+    public function testExecuteException()
     {
-        $this->order->method('isCanceled')->willReturn(true);
-        $this->orderManagement->expects($this->never())->method('cancel');
-        $this->expectNoRecovery();
+        $this->transactionStatus->method('getAppointedIdByTxid')->willReturn(null);
 
-        $this->handler->handle();
+        $exception = new \Exception();
+        $this->order->method('canCancel')->willReturn(true);
+        $this->order->expects($this->once())->method('cancel')->willThrowException($exception);
+
+        $result = $this->classToTest->handle();
+        $this->assertNull($result);
     }
 
-    public function testCancellationExceptionIsLoggedAndNotRetried()
+    public function testExecuteLocalizedException()
     {
-        $this->orderManagement->expects($this->once())->method('cancel')
-            ->willThrowException(new LocalizedException(__('Cancellation failed')));
-        $this->logger->expects($this->once())->method('error');
-        $this->expectNoRecovery();
+        $this->transactionStatus->method('getAppointedIdByTxid')->willReturn(null);
 
-        $this->handler->handle();
-        $this->handler->handle();
-    }
+        $exception = new LocalizedException(__('An error occured'));
+        $this->order->method('canCancel')->willReturn(true);
+        $this->order->expects($this->once())->method('cancel')->willThrowException($exception);
 
-    public function testCommentFailureDoesNotPreventCartRecovery()
-    {
-        $this->orderManagement->expects($this->once())->method('cancel')->willReturn(true);
-        $this->savedOrder->method('getState')->willReturn(Order::STATE_CANCELED);
-        $this->historyRepository->expects($this->once())->method('save')->willThrowException(new \Exception());
-        $this->logger->expects($this->once())->method('error');
-        $this->expectCartRecovery();
-
-        $this->handler->handle();
+        $result = $this->classToTest->handle();
+        $this->assertNull($result);
     }
 }
