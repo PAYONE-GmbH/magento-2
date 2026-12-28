@@ -26,18 +26,15 @@
 
 namespace Payone\Core\Test\Unit\Controller\Onepage;
 
-use Magento\Quote\Model\Quote;
+use Payone\Core\Model\Handler\Cancellation;
 use Payone\Core\Controller\Onepage\Cancel as ClassToTest;
 use Magento\Framework\TestFramework\Unit\Helper\ObjectManager;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
-use Magento\Sales\Model\Order as OrderCore;
 use Magento\Checkout\Model\Session;
 use Magento\Framework\Controller\ResultFactory;
 use Magento\Framework\App\Action\Context;
-use Magento\Customer\Model\Session as CustomerSession;
 use Magento\Framework\Controller\Result\Redirect;
 use Magento\Framework\Message\ManagerInterface;
-use Magento\Sales\Model\OrderFactory;
 use Magento\Sales\Model\Order;
 use Magento\Framework\Exception\LocalizedException;
 use Payone\Core\Test\Unit\BaseTestCase;
@@ -64,9 +61,9 @@ class CancelTest extends BaseTestCase
     private $checkoutSession;
 
     /**
-     * @var Order|\PHPUnit_Framework_MockObject_MockObject
+     * @var Cancellation|\PHPUnit_Framework_MockObject_MockObject
      */
-    private $order;
+    private $cancellation;
 
     /**
      * Return values for the magic getters of the checkout session
@@ -95,23 +92,13 @@ class CancelTest extends BaseTestCase
         $context->method('getMessageManager')->willReturn($messageManager);
         $context->method('getRequest')->willReturn($request);
 
-        $quote = $this->getMockBuilder(Quote::class)->disableOriginalConstructor()->getMock();
-        $quote->method('setIsActive')->willReturn($quote);
-        $quote->method('setReservedOrderId')->willReturn($quote);
-        $quote->method('save')->willReturn($quote);
-
         $this->checkoutSession = $this->getMockBuilder(Session::class)
             ->disableOriginalConstructor()
             ->onlyMethods([
-                'setQuoteId',
-                'getQuote',
-                'setLoadInactive',
-                'replaceQuote',
                 'restoreQuote',
                 '__call',
             ])
             ->getMock();
-        $this->checkoutSession->method('getQuote')->willReturn($quote);
 
         $this->checkoutSessionData = [
             'getLastOrderId' => '12345',
@@ -124,17 +111,7 @@ class CancelTest extends BaseTestCase
             return strpos($method, 'get') === 0 ? null : $this->checkoutSession;
         });
 
-        $this->order = $this->getMockBuilder(Order::class)->disableOriginalConstructor()->getMock();
-        $this->order->method('load')->willReturn($this->order);
-        $this->order->method('getQuoteId')->willReturn('12345');
-        $this->order->method('cancel')->willReturn($this->order);
-        $this->order->method('save')->willReturn($this->order);
-
-        $orderFactory = $this->getMockBuilder(OrderFactory::class)
-            ->disableOriginalConstructor()
-            ->onlyMethods(['create'])
-            ->getMock();
-        $orderFactory->method('create')->willReturn($this->order);
+        $this->cancellation = $this->createMock(Cancellation::class);
 
         $urlBuilder = $this->getMockBuilder(Url::class)->disableOriginalConstructor()->getMock();
         $urlBuilder->method('getUrl')->willReturn('http://test.com');
@@ -142,7 +119,7 @@ class CancelTest extends BaseTestCase
         $this->classToTest = $this->objectManager->getObject(ClassToTest::class, [
             'context' => $context,
             'checkoutSession' => $this->checkoutSession,
-            'orderFactory' => $orderFactory,
+            'cancellation' => $this->cancellation,
             'urlBuilder' => $urlBuilder
         ]);
     }
@@ -150,6 +127,9 @@ class CancelTest extends BaseTestCase
     public function testExecute()
     {
         $this->checkoutSessionData['getPayoneWorkorderId'] = null;
+        $this->cancellation->expects($this->once())->method('cancelOrder')->with('12345')
+            ->willReturn($this->createMock(Order::class));
+        $this->checkoutSession->expects($this->once())->method('restoreQuote');
         $result = $this->classToTest->execute();
         $this->assertInstanceOf(Redirect::class, $result);
     }
@@ -157,14 +137,35 @@ class CancelTest extends BaseTestCase
     public function testExecutePayPalExpress()
     {
         $this->checkoutSessionData['getPayoneWorkorderId'] = '12345';
+        $this->cancellation->expects($this->once())->method('cancelOrder')->with('12345')
+            ->willReturn($this->createMock(Order::class));
+        $this->checkoutSession->expects($this->once())->method('restoreQuote');
         $result = $this->classToTest->execute();
         $this->assertInstanceOf(Redirect::class, $result);
+    }
+
+    public function testDeclinedCancellationDoesNotRestoreQuote()
+    {
+        $this->cancellation->expects($this->once())->method('cancelOrder')->with('12345')->willReturn(null);
+        $this->checkoutSession->expects($this->never())->method('restoreQuote');
+
+        $this->classToTest->execute();
+    }
+
+    public function testNoLastOrder()
+    {
+        $this->checkoutSessionData['getLastOrderId'] = null;
+        $this->cancellation->expects($this->never())->method('cancelOrder');
+        $this->checkoutSession->expects($this->never())->method('restoreQuote');
+
+        $this->classToTest->execute();
     }
 
     public function testExecuteException()
     {
         $exception = new \Exception();
-        $this->order->method('cancel')->willThrowException($exception);
+        $this->cancellation->expects($this->once())->method('cancelOrder')->willThrowException($exception);
+        $this->checkoutSession->expects($this->never())->method('restoreQuote');
 
         $result = $this->classToTest->execute();
         $this->assertInstanceOf(Redirect::class, $result);
@@ -173,7 +174,8 @@ class CancelTest extends BaseTestCase
     public function testExecuteLocalizedException()
     {
         $exception = new LocalizedException(__('An error occured'));
-        $this->order->method('cancel')->willThrowException($exception);
+        $this->cancellation->expects($this->once())->method('cancelOrder')->willThrowException($exception);
+        $this->checkoutSession->expects($this->never())->method('restoreQuote');
 
         $result = $this->classToTest->execute();
         $this->assertInstanceOf(Redirect::class, $result);

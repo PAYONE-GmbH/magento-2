@@ -169,7 +169,7 @@ class Index extends \Payone\Core\Controller\ExternalAction
             return 'Order not found';
         }
 
-        if ($this->getParam('txaction') == 'appointed' && $oOrder->getStatus() == 'canceled') {
+        if ($this->getParam('txaction') == 'appointed' && $oOrder->isCanceled()) {
             // order was canceled in checkout, probably due to browser-back-button usage -> create a new order for incoming payment
             $oOrder = $this->substituteOrder->createSubstituteOrder($oOrder, false);
         }

@@ -27,11 +27,15 @@
 namespace Payone\Core\Model\Handler;
 
 use Magento\Checkout\Model\Session;
+use Magento\Quote\Api\CartRepositoryInterface as QuoteRepo;
+use Magento\Sales\Api\Data\OrderInterface;
+use Magento\Sales\Api\Data\OrderStatusHistoryInterfaceFactory;
+use Magento\Sales\Api\OrderManagementInterface;
+use Magento\Sales\Api\OrderRepositoryInterfaceFactory;
+use Magento\Sales\Api\OrderStatusHistoryRepositoryInterface;
 use Magento\Sales\Model\Order;
-use Magento\Sales\Model\OrderFactory;
-use Magento\Framework\Exception\LocalizedException;
-use \Magento\Quote\Api\CartRepositoryInterface as QuoteRepo;
 use Payone\Core\Model\ResourceModel\TransactionStatus;
+use Psr\Log\LoggerInterface;
 
 class Cancellation
 {
@@ -42,15 +46,23 @@ class Cancellation
      */
     protected $checkoutSession;
 
-    /**
-     * Order factory
-     *
-     * @var OrderFactory
-     */
-    protected $orderFactory;
+    /** @var OrderRepositoryInterfaceFactory */
+    private $orderRepositoryFactory;
+
+    /** @var OrderManagementInterface */
+    private $orderManagement;
+
+    /** @var OrderStatusHistoryInterfaceFactory */
+    private $historyFactory;
+
+    /** @var OrderStatusHistoryRepositoryInterface */
+    private $historyRepository;
+
+    /** @var LoggerInterface */
+    private $logger;
 
     /**
-     * Order repository
+     * Quote repository
      *
      * @var QuoteRepo
      */
@@ -63,20 +75,24 @@ class Cancellation
      */
     protected $transactionStatus;
 
-    /**
-     * Constructor
-     *
-     * @param Session           $checkoutSession
-     * @param OrderFactory      $orderFactory
-     * @param QuoteRepo         $quoteRepository
-     * @param TransactionStatus $transactionStatus
-     */
-    public function __construct(Session $checkoutSession, OrderFactory $orderFactory, QuoteRepo $quoteRepository, TransactionStatus $transactionStatus)
-    {
+    public function __construct(
+        Session $checkoutSession,
+        OrderRepositoryInterfaceFactory $orderRepositoryFactory,
+        QuoteRepo $quoteRepository,
+        TransactionStatus $transactionStatus,
+        OrderManagementInterface $orderManagement,
+        OrderStatusHistoryInterfaceFactory $historyFactory,
+        OrderStatusHistoryRepositoryInterface $historyRepository,
+        LoggerInterface $logger
+    ) {
         $this->checkoutSession = $checkoutSession;
-        $this->orderFactory = $orderFactory;
+        $this->orderRepositoryFactory = $orderRepositoryFactory;
         $this->quoteRepository = $quoteRepository;
         $this->transactionStatus = $transactionStatus;
+        $this->orderManagement = $orderManagement;
+        $this->historyFactory = $historyFactory;
+        $this->historyRepository = $historyRepository;
+        $this->logger = $logger;
     }
 
     /**
@@ -114,47 +130,98 @@ class Cancellation
     }
 
     /**
+     * Return the order only when this request successfully canceled it.
+     *
+     * @param int $orderId
+     * @return OrderInterface|null
+     */
+    public function cancelOrder($orderId)
+    {
+        // Keep the pre-check out of the shared repository cache used by Magento's cancel operation.
+        /** @var Order $order */
+        $order = $this->orderRepositoryFactory->create()->get($orderId);
+        if ($order->isCanceled() || !$this->canCancelOrder($order)) {
+            return null;
+        }
+
+        if ($this->orderManagement->cancel($orderId)) {
+            // Read the persisted state independently of the object modified during cancellation.
+            $order = $this->orderRepositoryFactory->create()->get($orderId);
+            if ($order->getState() === Order::STATE_CANCELED) {
+                return $order;
+            }
+        }
+
+        $this->logger->warning('Magento did not cancel PAYONE redirect order {order_id}.', [
+            'order_id' => $orderId,
+            'state' => $order->getState(),
+            'status' => $order->getStatus(),
+        ]);
+        return null;
+    }
+
+    /**
+     * Persist only the comment. Magento has already saved the order and its configured status.
+     */
+    private function addCancellationComment(OrderInterface $order)
+    {
+        try {
+            $history = $this->historyFactory->create();
+            $history->setParentId($order->getEntityId());
+            $history->setEntityName(Order::ENTITY);
+            $history->setStatus($order->getStatus());
+            $history->setComment((string)__('The Payone transaction has been canceled.'));
+            $history->setIsCustomerNotified(false);
+            $history->setIsVisibleOnFront(false);
+            $this->historyRepository->save($history);
+        } catch (\Exception $e) {
+            // A comment failure must not prevent recovery of a successfully canceled cart.
+            $this->logger->error('Could not save PAYONE cancellation comment for order {order_id}.', [
+                'order_id' => $order->getEntityId(),
+                'exception' => $e,
+            ]);
+        }
+    }
+
+    /**
      * @return void
      */
     public function handle()
     {
-        if ($this->checkoutSession->getPayoneCustomerIsRedirected()) {
-            try {
-                $orderId = $this->checkoutSession->getLastOrderId();
-                /** @var Order $order */
-                $order = $orderId ? $this->orderFactory->create()->load($orderId) : false;
-                if ($order) {
-                    if ($this->canCancelOrder($order)) {
-                        $order->cancel();
-                        $order
-                            ->addStatusToHistory(Order::STATE_CANCELED, __('The Payone transaction has been canceled.'), false);
-                        $order->save();
+        if (!$this->checkoutSession->getPayoneCustomerIsRedirected()) {
+            return;
+        }
 
-                        $oCurrentQuote = $this->checkoutSession->getQuote();
+        $this->checkoutSession->unsPayoneCustomerIsRedirected();
+        $this->checkoutSession->setIsPayoneRedirectCancellation(true);
+        $orderId = $this->checkoutSession->getLastOrderId();
+        if (!$orderId) {
+            return;
+        }
 
-                        $quoteId = $this->checkoutSession->getLastQuoteId();
-                        $oOldQuote = $this->quoteRepository->get($quoteId);
-                        if ($oOldQuote && $oOldQuote->getId()) {
-                            $oCurrentQuote->merge($oOldQuote);
-                            $oCurrentQuote->collectTotals();
-                            $oCurrentQuote->save();
-                        }
-                    }
-
-                    $this->checkoutSession
-                        ->unsLastQuoteId()
-                        ->unsLastSuccessQuoteId()
-                        ->unsLastOrderId()
-                        ->unsLastRealOrderId();
+        try {
+            $order = $this->cancelOrder($orderId);
+            if ($order) {
+                $this->addCancellationComment($order);
+                $currentQuote = $this->checkoutSession->getQuote();
+                $oldQuote = $this->quoteRepository->get($this->checkoutSession->getLastQuoteId());
+                if ($oldQuote && $oldQuote->getId()) {
+                    $currentQuote->merge($oldQuote);
+                    $currentQuote->collectTotals();
+                    $this->quoteRepository->save($currentQuote);
                 }
-            } catch (LocalizedException $e) {
-                // catch and continue - do something when needed
-            } catch (\Exception $e) {
-                // catch and continue - do something when needed
             }
 
-            $this->checkoutSession->unsPayoneCustomerIsRedirected();
-            $this->checkoutSession->setIsPayoneRedirectCancellation(true);
+            $this->checkoutSession
+                ->unsLastQuoteId()
+                ->unsLastSuccessQuoteId()
+                ->unsLastOrderId()
+                ->unsLastRealOrderId();
+        } catch (\Exception $e) {
+            $this->logger->error('Could not process PAYONE redirect cancellation for order {order_id}.', [
+                'order_id' => $orderId,
+                'exception' => $e,
+            ]);
         }
     }
 }

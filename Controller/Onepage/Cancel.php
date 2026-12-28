@@ -29,6 +29,7 @@ namespace Payone\Core\Controller\Onepage;
 use Magento\Framework\Controller\ResultFactory;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\App\Action\Action;
+use Payone\Core\Model\Handler\Cancellation;
 
 /**
  * Cancel controller for back links from redirect payment-types
@@ -43,11 +44,9 @@ class Cancel extends Action
     protected $checkoutSession;
 
     /**
-     * Order factory
-     *
-     * @var \Magento\Sales\Model\OrderFactory
+     * @var Cancellation
      */
-    protected $orderFactory;
+    private $cancellation;
 
     /**
      * Url builder object
@@ -61,18 +60,18 @@ class Cancel extends Action
      *
      * @param \Magento\Framework\App\Action\Context $context
      * @param \Magento\Checkout\Model\Session       $checkoutSession
-     * @param \Magento\Sales\Model\OrderFactory     $orderFactory
+     * @param Cancellation                         $cancellation
      * @param \Magento\Framework\Url                $urlBuilder
      */
     public function __construct(
         \Magento\Framework\App\Action\Context $context,
         \Magento\Checkout\Model\Session $checkoutSession,
-        \Magento\Sales\Model\OrderFactory $orderFactory,
+        Cancellation $cancellation,
         \Magento\Framework\Url $urlBuilder
     ) {
         parent::__construct($context);
         $this->checkoutSession = $checkoutSession;
-        $this->orderFactory = $orderFactory;
+        $this->cancellation = $cancellation;
         $this->urlBuilder = $urlBuilder;
     }
 
@@ -87,6 +86,8 @@ class Cancel extends Action
             $sPayPalWorkorderId = $this->checkoutSession->getPayoneWorkorderId();
 
             $this->checkoutSession->setIsPayoneRedirectCancellation(true);
+            // The checkout observer must not retry this request on the next page.
+            $this->checkoutSession->unsPayoneCustomerIsRedirected();
             $this->checkoutSession->unsPayoneWorkorderId();
             $this->checkoutSession->unsIsPayonePayPalExpress();
 
@@ -100,9 +101,7 @@ class Cancel extends Action
             }
 
             $orderId = $this->checkoutSession->getLastOrderId();
-            $order = $orderId ? $this->orderFactory->create()->load($orderId) : false;
-            if ($order) {
-                $order->cancel()->save();
+            if ($orderId && $this->cancellation->cancelOrder($orderId)) {
                 $this->checkoutSession->restoreQuote();
                 $this->checkoutSession
                     ->unsLastQuoteId()
